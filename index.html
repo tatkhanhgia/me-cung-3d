@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Mê Cung 3D — Truy Tìm Lối Thoát</title>
+  <meta name="description" content="Chơi mê cung 3D góc nhìn thứ nhất trên ZingMe GTK. Dùng 10 bình xịt đánh dấu đường đi qua 6 cấp độ địa hình và xem bản đồ từ trên xuống khi về đích." />
+  <script src="/sdk/portal-sdk.js"></script>
+</head>
+<body>
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- HOME SCREEN -->
+  <section id="homeScreen" class="screen">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="28" height="28" fill="none">
+            <rect x="2" y="2" width="28" height="28" rx="7" stroke="#38bdf8" stroke-width="2.4" />
+            <path d="M9 9h14v7h-7v7H9V9Z" stroke="#e2e8f0" stroke-width="2.2" stroke-linejoin="round" />
+            <circle cx="21" cy="21" r="2.5" fill="#22c55e" />
+          </svg>
+        </div>
+        <span class="brand-text">Mê Cung <span class="title-accent">3D</span></span>
+      </div>
+
+      <nav class="topbar-actions">
+        <span id="userChip" class="user-chip">Khách Mê Cung</span>
+        <button id="btnThemeToggle" type="button" class="btn btn-sm" title="Đổi giao diện Sáng / Tối">🌙 Tối</button>
+      </nav>
+    </header>
+
+    <main class="home-main">
+      <div class="hero">
+        <h1>Game Mê Cung <span class="title-accent">3D</span></h1>
+        <p class="hero-sub">Dùng 10 bình xịt đánh dấu đường đi và tìm lối thoát. Bản đồ chỉ mở khi về đích.</p>
+        <p class="site-tagline">6 địa hình độc đáo (Vuông · Đồng tâm · Tổ ong) · Máy tính &amp; Điện thoại · ZingMe Cloud Save</p>
+      </div>
+
+      <div class="panel level-panel">
+        <div class="panel-head">
+          <div class="section-label">Chọn Cấp Độ</div>
+          <span id="sprayLimitInfo" class="muted-note">Giới hạn bình xịt: 8</span>
+        </div>
+
+        <div id="levelGrid" class="level-grid"></div>
+
+        <div class="seed-row">
+          <div class="seed-input-wrap">
+            <label for="seedInput">Mã bản đồ (Seed)</label>
+            <input id="seedInput" type="text" placeholder="Để trống: map ngẫu nhiên" autocomplete="off" maxlength="12" spellcheck="false" />
+          </div>
+          <button id="btnRandomSeed" type="button" class="btn">🎲 Đổi Bản Đồ Mới</button>
+        </div>
+
+        <div class="seed-status-row">
+          <span id="seedBadge" class="badge badge-fresh">Bản đồ mới · Hợp lệ xếp hạng</span>
+          <span class="muted-note">Xóa dấu xịt không hoàn lại bình xịt</span>
+        </div>
+
+        <div class="play-cta-wrap">
+          <button id="btnPlay" type="button" class="btn btn-primary btn-play">▶ CHƠI LEVEL 1</button>
+        </div>
+      </div>
+
+      <nav class="home-utilities" aria-label="Chức năng">
+        <button id="btnOpenProfile" type="button" class="btn">👤 Hồ Sơ</button>
+        <button id="btnOpenLeaderboard" type="button" class="btn btn-lb">🏆 Bảng Xếp Hạng</button>
+        <button id="btnOpenSettingsHome" type="button" class="btn">⚙ Cài Đặt</button>
+      </nav>
+
+      <div class="controls-bar desktop-only">
+        WASD Di chuyển · Shift Chạy · Chuột Nhìn · 1–0 Chọn bình xịt · F / Space / Click trái Xịt · Q Đổi hướng mũi tên · E Xóa · ESC Tạm dừng
+      </div>
+      <div class="controls-bar mobile-only">
+        Cần trái Di chuyển · Vuốt phải Nhìn · Nhấn nút Xịt / Xóa / Chạy
+      </div>
+
+      <figure class="home-preview">
+        <img src="./preview.jpg" alt="Mê Cung 3D — Truy Tìm Lối Thoát" loading="lazy" />
+      </figure>
+    </main>
+  </section>
+
+  <!-- IN-GAME HUD -->
+  <div id="hudLayer" class="hidden">
+    <div class="hud-top">
+      <div class="hud-group">
+        <div class="hud-pill">
+          <div class="hud-level-heading">
+            <span class="hud-pill-k" id="hudLevelK">LVL 1</span>
+            <strong id="hudMazeName">Mê cung Cổ điển</strong>
+          </div>
+          <span class="hud-pill-v mono" id="hudSeedV">#------</span>
+        </div>
+        <div id="hudReplayTag" class="hud-replay-tag hidden">Luyện tập</div>
+      </div>
+
+      <div class="hud-group">
+        <div class="hud-pill">
+          <span class="hud-pill-k">THỜI GIAN</span>
+          <span class="hud-pill-v mono" id="hudTimeV">00:00.0</span>
+        </div>
+        <div class="hud-pill">
+          <span class="hud-pill-k">BÌNH XỊT</span>
+          <span class="hud-pill-v mono" id="hudSpraysV">0 / 8</span>
+        </div>
+        <button id="btnHudFullscreen" type="button" class="btn hud-icon-btn" title="Toàn màn hình">⛶</button>
+        <button id="btnHudPause" type="button" class="btn hud-icon-btn" title="Tạm dừng (ESC)">☰</button>
+      </div>
+    </div>
+
+    <div id="hudLockHint" class="hud-lock-hint desktop-only">
+      Nhấn vào màn hình để khóa chuột xoay 360° (hoặc giữ chuột trái kéo để nhìn)
+    </div>
+
+    <div class="crosshair" id="crosshair">
+      <span id="aimDirection" class="aim-direction hidden">→ PHẢI (Q)</span>
+    </div>
+
+    <div id="hudToast" class="hud-toast hidden"></div>
+
+    <div id="sprayBar" class="spray-bar"></div>
+    <div class="hud-controls desktop-only">
+      [F / Space / Click] Xịt · [E] Xóa · [Q] Xoay mũi tên · [1–0] Đổi dấu · [Shift] Chạy · [ESC] Tạm dừng
+    </div>
+  </div>
+
+  <!-- MOBILE TOUCH CONTROLS -->
+  <div id="touchLayer" class="touch-layer hidden">
+    <div id="touchLookZone" class="touch-look-zone"></div>
+    <div id="joystickBase" class="joystick-base">
+      <div id="joystickKnob" class="joystick-knob"></div>
+    </div>
+    <div class="touch-btns">
+      <button id="btnTouchDir" type="button" class="touch-btn hidden">↻ HƯỚNG</button>
+      <button id="btnTouchSprint" type="button" class="touch-btn">CHẠY</button>
+      <button id="btnTouchErase" type="button" class="touch-btn">XÓA</button>
+      <button id="btnTouchSpray" type="button" class="touch-btn touch-btn-spray">XỊT</button>
+    </div>
+  </div>
+
+  <!-- SETTINGS & PAUSE MODAL -->
+  <div id="settingsModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 class="modal-title" id="settingsTitle">Cài Đặt</h2>
+        <button id="btnCloseSettings" type="button" class="btn btn-sm">✕</button>
+      </div>
+
+      <div id="pauseSummary" class="pause-summary hidden">
+        <div>
+          <span class="muted-note">ĐANG TẠM DỪNG</span>
+          <strong id="pauseLevelTitle">Level 1</strong>
+        </div>
+        <div style="text-align:right">
+          <strong id="pauseTime" class="mono">00:00.0</strong>
+          <div id="pauseSprays" class="muted-note">0 / 8 bình xịt</div>
+        </div>
+      </div>
+
+      <div id="pauseSeedPanel" class="field hidden">
+        <div class="field-head">
+          <label for="pauseSeedInput">Đổi nhanh mã bản đồ (Seed)</label>
+          <strong id="pauseCurrentSeed" class="mono">#------</strong>
+        </div>
+        <div class="seed-row">
+          <input id="pauseSeedInput" type="text" maxlength="12" placeholder="Nhập seed mới..." />
+          <button id="btnLoadSeed" type="button" class="btn btn-sm">Tải Seed</button>
+        </div>
+      </div>
+
+      <div class="settings-group">
+        <div class="field-head">
+          <span class="section-label">Âm Thanh</span>
+          <button id="btnMuteAudio" type="button" class="btn btn-sm">🔊 Đang bật</button>
+        </div>
+
+        <div class="field">
+          <label>Nhạc nền không gian</label>
+          <div id="bgmButtons" class="bgm-buttons">
+            <button type="button" class="btn btn-sm" data-bgm="calm">Êm dịu</button>
+            <button type="button" class="btn btn-sm" data-bgm="rain">Mưa rơi</button>
+            <button type="button" class="btn btn-sm" data-bgm="dawn">Bình minh</button>
+            <button type="button" class="btn btn-sm" data-bgm="off">Tắt</button>
+          </div>
+        </div>
+
+        <div class="settings-volume-grid">
+          <div class="field">
+            <div class="range-title">
+              <label for="bgmVolumeRange">Âm lượng nhạc</label>
+              <output id="bgmValue">40%</output>
+            </div>
+            <input id="bgmVolumeRange" type="range" min="0" max="100" step="1" value="40" />
+          </div>
+          <div class="field">
+            <div class="range-title">
+              <label for="sfxVolumeRange">Âm lượng hiệu ứng</label>
+              <output id="sfxValue">70%</output>
+            </div>
+            <input id="sfxVolumeRange" type="range" min="0" max="100" step="1" value="70" />
+          </div>
+        </div>
+      </div>
+
+      <div class="field settings-group">
+        <div class="range-title">
+          <label for="sensRange">Độ nhạy chuột / xoay góc nhìn</label>
+          <output id="sensValue">100%</output>
+        </div>
+        <input id="sensRange" type="range" min="30" max="250" step="5" value="100" />
+      </div>
+
+      <div id="pauseActions" class="settings-actions hidden">
+        <button id="btnResume" type="button" class="btn btn-primary">▶ Tiếp tục chơi</button>
+        <button id="btnPauseNewMap" type="button" class="btn">🎲 Bản đồ mới</button>
+        <button id="btnPauseHome" type="button" class="btn btn-danger">⌂ Về trang chủ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PROFILE MODAL -->
+  <div id="profileModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h2 class="modal-title">Hồ Sơ Người Chơi</h2>
+          <p class="modal-sub" id="profileSub">Đồng bộ tự động với ZingMe GTK Cloud Save</p>
+        </div>
+        <button id="btnCloseProfile" type="button" class="btn btn-sm">✕</button>
+      </div>
+
+      <div class="stat-row">
+        <div class="stat-box">
+          <div class="stat-box-k">TÀI KHOẢN</div>
+          <div class="stat-box-v" id="valProfileId" style="font-size:0.88rem">—</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-box-k">ĐÃ VỀ ĐÍCH</div>
+          <div class="stat-box-v" id="valProfilePlayed">0</div>
+        </div>
+      </div>
+
+      <div class="field" id="nicknameField">
+        <label for="profileNameInput">Tên hiển thị (Chế độ Khách)</label>
+        <input id="profileNameInput" type="text" maxlength="20" placeholder="Nhập biệt danh..." autocomplete="off" />
+      </div>
+
+      <div class="btn-row">
+        <button id="btnSaveProfile" type="button" class="btn btn-primary">Lưu Hồ Sơ</button>
+        <button id="btnDoneProfile" type="button" class="btn">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- LEADERBOARD MODAL -->
+  <div id="leaderboardModal" class="modal-backdrop hidden">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-head">
+        <div>
+          <h2 class="modal-title">🏆 Bảng Xếp Hạng Tốc Độ</h2>
+          <p class="modal-sub">Top 15 thành tích nhanh nhất theo từng cấp độ · Điểm tổng đồng bộ lên BXH ZingMe</p>
+        </div>
+        <button id="btnCloseLb" type="button" class="btn btn-sm">✕</button>
+      </div>
+
+      <div id="lbTabs" class="lb-tabs"></div>
+
+      <div class="lb-table-wrap">
+        <table class="lb-table">
+          <thead>
+            <tr>
+              <th style="width:48px">#</th>
+              <th>Người chơi</th>
+              <th style="width:94px">Thời gian</th>
+              <th style="width:74px">Bình xịt</th>
+              <th style="width:86px">Seed</th>
+            </tr>
+          </thead>
+          <tbody id="lbTbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- VICTORY & TOP-DOWN MAP REVEAL MODAL -->
+  <div id="winModal" class="modal-backdrop hidden">
+    <div class="modal-card win-card">
+      <div class="modal-head">
+        <div>
+          <h2 class="modal-title" style="color:#4ade80">🎉 ĐÃ TÌM THẤY LỐI THOÁT!</h2>
+          <p class="modal-sub" id="winSub">Level 1 · Seed #------</p>
+        </div>
+      </div>
+
+      <div class="win-layout">
+        <div class="win-map">
+          <div class="reveal-wrap">
+            <canvas id="revealCanvas"></canvas>
+            <div id="revealTooltip" class="reveal-tooltip hidden"></div>
+          </div>
+
+          <div class="reveal-controls">
+            <label class="checkbox-label">
+              <input id="toggleShortest" type="checkbox" />
+              <span>Hiện đường đi ngắn nhất</span>
+            </label>
+            <div class="reveal-btns">
+              <button id="btnReplayPath" type="button" class="btn btn-sm">▶ Phát lại hành trình</button>
+              <button id="btnResetMap" type="button" class="btn btn-sm">↺ Đặt lại góc nhìn</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="win-details">
+          <div id="winLbBanner" class="status-banner status-ok">Đã lưu thành tích!</div>
+
+          <div class="stat-row">
+            <div class="stat-box"><div class="stat-box-k">THỜI GIAN</div><div class="stat-box-v mono" id="valWinTime">00:00.0</div></div>
+            <div class="stat-box"><div class="stat-box-k">BÌNH XỊT</div><div class="stat-box-v mono" id="valWinSprays">0 / 8</div></div>
+            <div class="stat-box"><div class="stat-box-k">SỐ BƯỚC</div><div class="stat-box-v mono" id="valWinSteps">0</div></div>
+            <div class="stat-box"><div class="stat-box-k">NGẮN NHẤT</div><div class="stat-box-v mono" id="valWinShortest">0</div></div>
+            <div class="stat-box"><div class="stat-box-k">HIỆU SUẤT</div><div class="stat-box-v mono" id="valWinEff">100%</div></div>
+            <div class="stat-box"><div class="stat-box-k">ĐIỂM ZINGME</div><div class="stat-box-v mono" id="valWinScore">0</div></div>
+          </div>
+
+          <div class="btn-row">
+            <button id="btnWinNext" type="button" class="btn btn-primary">Level tiếp theo →</button>
+            <button id="btnWinNewSeed" type="button" class="btn">🎲 Bản đồ mới</button>
+            <button id="btnWinLb" type="button" class="btn btn-lb">🏆 Bảng xếp hạng</button>
+            <button id="btnWinHome" type="button" class="btn">⌂ Trang chủ</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
