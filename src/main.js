@@ -15,6 +15,7 @@ import { MazeEngine3D } from './engine/renderer3d.js';
 import { SoundEngine } from './audio/sound.js';
 import { RevealMapCanvas } from './ui/revealMap.js';
 import { PortalBridge } from './sdk/portal.js';
+import { MultiplayerClient } from './net/multiplayer.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -51,11 +52,22 @@ const engine = new MazeEngine3D($('gameCanvas'), {
       touchDirBtn.classList.add('hidden');
     }
   },
-  onSprayPlaced() {
+  onSprayPlaced(record) {
     sound.playSpray();
+    if (mp.isInRoom()) {
+      mp.sendSprayPlace(record, engine.spraysUsed);
+    }
   },
-  onSprayErased() {
+  onSprayErased(recordId) {
     sound.playErase();
+    if (mp.isInRoom() && recordId) {
+      mp.sendSprayErase(recordId);
+    }
+  },
+  onPoseTick(x, y, z, yaw) {
+    if (mp.isInRoom()) {
+      mp.sendPose(x, y, z, yaw);
+    }
   },
   onFootstep(sprint) {
     sound.playFootstep(sprint);
@@ -75,7 +87,76 @@ const engine = new MazeEngine3D($('gameCanvas'), {
   },
   async onVictory(result) {
     sound.playVictory();
+    if (mp.isInRoom()) {
+      mp.sendFinish(result.elapsedMs, result.spraysUsed);
+    }
     await handleVictory(result);
+  },
+});
+
+const mp = new MultiplayerClient({
+  onConnectionChange(status) {
+    if (status === 'disconnected') {
+      showRoomError('Mất kết nối tới máy chủ phòng chơi.');
+      exitMultiplayerUI();
+    }
+  },
+  onError(message) {
+    showRoomError(message);
+  },
+  onRoomJoined(room) {
+    hideRoomError();
+    showLobbyUI(room);
+  },
+  onRoomState(room) {
+    renderLobby(room);
+    renderOnlinePlayers(room);
+    if (engine.playing) {
+      engine.syncRemoteRoster(room.players, mp.selfId);
+    }
+    if (!$('winModal').classList.contains('hidden')) {
+      renderWinPodium(room);
+    }
+  },
+  onCountdown(value, levelId, seed) {
+    const lvl = LEVELS.find((l) => l.id === levelId) || LEVELS[0];
+    $('countdownSub').textContent = `LEVEL ${lvl.id}: ${lvl.name.toUpperCase()} · SEED #${seed}`;
+    $('countdownNum').textContent = String(value);
+    $('roomCountdown').classList.remove('hidden');
+  },
+  onMatchStart({ levelId, seed }) {
+    $('roomCountdown').classList.add('hidden');
+    startGame(levelId, seed, true);
+    if (mp.room) {
+      engine.syncRemoteRoster(mp.room.players, mp.selfId);
+      renderOnlinePlayers(mp.room);
+    }
+    $('chatMessages').innerHTML = '';
+    appendChatLine({ system: true, text: '🏁 Ván đấu bắt đầu! Hãy tìm lối thoát nhanh nhất!' });
+  },
+  onReturnLobby(room) {
+    engine.stop();
+    $('hudLayer').classList.add('hidden');
+    $('touchLayer').classList.add('hidden');
+    $('winModal').classList.add('hidden');
+    $('settingsModal').classList.add('hidden');
+    $('homeScreen').classList.remove('hidden');
+    showLobbyUI(room);
+  },
+  onPlayerPose({ playerId, x, z, yaw }) {
+    engine.updateRemotePose(playerId, x, z, yaw);
+  },
+  onPlayerLeft(playerId) {
+    engine.removeRemotePlayer(playerId);
+  },
+  onRemoteSprayPlaced(spray) {
+    engine.addRemoteSpray(spray);
+  },
+  onRemoteSprayErased(id) {
+    engine.removeRemoteSpray(id);
+  },
+  onChatMessage(msg) {
+    appendChatLine(msg);
   },
 });
 
@@ -174,9 +255,158 @@ function buildSprayBar() {
 }
 
 // -----------------------------------------------------------------------------
+// MULTIPLAYER UI HELPERS
+// -----------------------------------------------------------------------------
+function showRoomError(msg) {
+  const el = $('roomError');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+}
+
+function hideRoomError() {
+  $('roomError').classList.add('hidden');
+}
+
+function showLobbyUI(room) {
+  $('roomModes').classList.add('hidden');
+  $('soloPanel').classList.add('hidden');
+  $('roomLobby').classList.remove('hidden');
+  renderLobby(room);
+}
+
+function exitMultiplayerUI() {
+  $('roomCountdown').classList.add('hidden');
+  $('roomLobby').classList.add('hidden');
+  $('onlinePlayers').classList.add('hidden');
+  $('roomChat').classList.add('hidden');
+  $('winRoomPodium').classList.add('hidden');
+  $('roomModes').classList.remove('hidden');
+  $('soloPanel').classList.remove('hidden');
+}
+
+function renderLobby(room) {
+  if (!room) return;
+  $('roomCodeDisplay').textContent = room.code;
+  $('roomPlayerCount').textContent = `${room.players.length} / 4 người`;
+
+  const sel = $('roomLevelSelect');
+  if (!sel.options.length) {
+    for (const lvl of LEVELS) {
+      const opt = document.createElement('option');
+      opt.value = String(lvl.id);
+      opt.textContent = `Level ${lvl.id} — ${lvl.name} (${lvl.badge})`;
+      sel.appendChild(opt);
+    }
+  }
+  sel.value = String(room.levelId);
+  sel.disabled = room.hostId !== mp.selfId || room.phase !== 'lobby';
+
+  const roster = $('roomRoster');
+  roster.innerHTML = room.players
+    .map((p) => {
+      const isHost = p.id === room.hostId;
+      const isSelf = p.id === mp.selfId;
+      return `
+        <div class="roster-item">
+          <div class="roster-left">
+            <span class="roster-dot" style="background:${p.color}"></span>
+            <span class="roster-name">${isHost ? '👑 ' : ''}${escapeHtml(p.name)}${isSelf ? ' (Bạn)' : ''}</span>
+          </div>
+          <span class="roster-status ${p.ready ? 'ready' : 'wait'}">${p.ready ? 'Sẵn sàng' : 'Đang chờ'}</span>
+        </div>
+      `;
+    })
+    .join('');
+
+  const self = room.players.find((p) => p.id === mp.selfId);
+  const btnReady = $('btnRoomReady');
+  if (self?.ready) {
+    btnReady.textContent = '✕ Hủy sẵn sàng';
+    btnReady.classList.remove('btn-primary');
+  } else {
+    btnReady.textContent = '✓ Sẵn sàng';
+    btnReady.classList.add('btn-primary');
+  }
+  const readyCount = room.players.filter((p) => p.ready).length;
+  $('roomStatusText').textContent =
+    room.phase === 'countdown'
+      ? 'Đang đếm ngược bắt đầu...'
+      : `Đã sẵn sàng ${readyCount}/${room.players.length} người. Khi tất cả sẵn sàng ván đấu sẽ tự bắt đầu!`;
+}
+
+function renderOnlinePlayers(room) {
+  const el = $('onlinePlayers');
+  if (!room || !engine.playing) {
+    el.classList.add('hidden');
+    return;
+  }
+  el.classList.remove('hidden');
+  el.innerHTML = room.players
+    .map((p) => {
+      const status = p.finished
+        ? `<span class="mono" style="color:#4ade80">🏁 #${p.rank} ${formatTime(p.finishTimeMs || 0)}</span>`
+        : `<span style="color:#94a3b8">Đang tìm…</span>`;
+      return `
+        <div class="online-pill">
+          <span style="display:inline-flex;align-items:center;gap:6px">
+            <span class="roster-dot" style="background:${p.color};width:9px;height:9px"></span>
+            ${escapeHtml(p.name)}
+          </span>
+          ${status}
+        </div>
+      `;
+    })
+    .join('');
+}
+
+function renderWinPodium(room) {
+  const el = $('winRoomPodium');
+  if (!room) {
+    el.classList.add('hidden');
+    return;
+  }
+  el.classList.remove('hidden');
+  const sorted = [...room.players].sort((a, b) => {
+    if (a.finished && !b.finished) return -1;
+    if (!a.finished && b.finished) return 1;
+    return (a.finishTimeMs ?? Infinity) - (b.finishTimeMs ?? Infinity);
+  });
+  el.innerHTML =
+    `<div class="section-label" style="margin-bottom:2px">Bảng Đua Phòng #${room.code}</div>` +
+    sorted
+      .map(
+        (p) => `
+      <div class="podium-row">
+        <span style="display:inline-flex;align-items:center;gap:6px">
+          <span class="roster-dot" style="background:${p.color};width:9px;height:9px"></span>
+          ${p.finished ? `#${p.rank}` : '…'} ${escapeHtml(p.name)}
+        </span>
+        <span class="mono" style="color:${p.finished ? '#4ade80' : 'var(--text-muted)'}">
+          ${p.finished ? formatTime(p.finishTimeMs || 0) : 'Đang trong mê cung'}
+        </span>
+      </div>`
+      )
+      .join('');
+}
+
+function appendChatLine(msg) {
+  const box = $('chatMessages');
+  const line = document.createElement('div');
+  line.className = `chat-line ${msg.system ? 'system' : ''}`;
+  if (msg.system) {
+    line.textContent = msg.text;
+  } else {
+    line.innerHTML = `<strong style="color:${msg.color || '#38bdf8'}">${escapeHtml(msg.name)}:</strong> ${escapeHtml(msg.text)}`;
+  }
+  box.appendChild(line);
+  while (box.children.length > 20) box.removeChild(box.firstChild);
+  box.scrollTop = box.scrollHeight;
+}
+
+// -----------------------------------------------------------------------------
 // GAME LIFECYCLE
 // -----------------------------------------------------------------------------
-function startGame(levelId, customSeed) {
+function startGame(levelId, customSeed, isMultiplayer = false) {
   state.selectedLevelId = levelId;
   const lvl = getSelectedLevel();
   const seed = (customSeed || $('seedInput').value.trim() || state.currentSeed || generateRandomSeed())
@@ -197,6 +427,8 @@ function startGame(levelId, customSeed) {
   $('leaderboardModal').classList.add('hidden');
   $('profileModal').classList.add('hidden');
   $('hudLayer').classList.remove('hidden');
+  $('roomChat').classList.toggle('hidden', !isMultiplayer);
+  $('onlinePlayers').classList.toggle('hidden', !isMultiplayer);
 
   if (engine.isTouchDevice()) {
     $('touchLayer').classList.remove('hidden');
@@ -220,6 +452,10 @@ function startGame(levelId, customSeed) {
 
 function goHome() {
   engine.stop();
+  if (mp.isInRoom()) {
+    mp.leaveRoom();
+    exitMultiplayerUI();
+  }
   $('hudLayer').classList.add('hidden');
   $('touchLayer').classList.add('hidden');
   $('settingsModal').classList.add('hidden');
@@ -267,7 +503,17 @@ async function handleVictory(result) {
   }
 
   const nextLvl = LEVELS.find((l) => l.id === lvl.id + 1);
-  $('btnWinNext').textContent = nextLvl ? `Level ${nextLvl.id}: ${nextLvl.name} →` : 'Chơi lại Level 1 →';
+  if (mp.isInRoom()) {
+    renderWinPodium(mp.room);
+    $('btnWinNext').textContent = mp.isHost() ? '🔄 Ván mới (Về phòng chờ)' : 'Chờ chủ phòng mở ván mới…';
+    $('btnWinNext').disabled = !mp.isHost();
+    $('btnWinNewSeed').classList.add('hidden');
+  } else {
+    $('winRoomPodium').classList.add('hidden');
+    $('btnWinNext').disabled = false;
+    $('btnWinNext').textContent = nextLvl ? `Level ${nextLvl.id}: ${nextLvl.name} →` : 'Chơi lại Level 1 →';
+    $('btnWinNewSeed').classList.remove('hidden');
+  }
 
   $('toggleShortest').checked = false;
   revealMap.setShowShortest(false);
@@ -553,6 +799,10 @@ function bindUIEvents() {
   $('btnReplayPath').addEventListener('click', () => revealMap.replayPath());
   $('btnResetMap').addEventListener('click', () => revealMap.resetView());
   $('btnWinNext').addEventListener('click', () => {
+    if (mp.isInRoom()) {
+      if (mp.isHost()) mp.requestRematch();
+      return;
+    }
     const next = LEVELS.find((l) => l.id === state.selectedLevelId + 1) || LEVELS[0];
     startGame(next.id, generateRandomSeed());
   });
@@ -561,6 +811,99 @@ function bindUIEvents() {
   });
   $('btnWinLb').addEventListener('click', () => openLeaderboard(state.selectedLevelId));
   $('btnWinHome').addEventListener('click', goHome);
+
+  // Multiplayer Mode & Lobby events
+  $('btnModeSolo').addEventListener('click', () => {
+    $('soloPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+
+  $('btnCreateRoom').addEventListener('click', async () => {
+    hideRoomError();
+    try {
+      await mp.createRoom(portal.getDisplayName(), state.selectedLevelId);
+    } catch (err) {
+      showRoomError(err?.message || 'Không thể tạo phòng.');
+    }
+  });
+
+  $('btnJoinRoom').addEventListener('click', async () => {
+    hideRoomError();
+    const code = $('roomCodeInput').value.replace(/\D/g, '').trim();
+    if (code.length < 4) {
+      showRoomError('Vui lòng nhập mã phòng 6 số hợp lệ.');
+      return;
+    }
+    try {
+      await mp.joinRoom(code, portal.getDisplayName());
+    } catch (err) {
+      showRoomError(err?.message || 'Không thể vào phòng.');
+    }
+  });
+
+  $('roomCodeInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') $('btnJoinRoom').click();
+  });
+
+  $('btnCopyRoomCode').addEventListener('click', async () => {
+    const code = $('roomCodeDisplay').textContent;
+    try {
+      await navigator.clipboard.writeText(code);
+      $('btnCopyRoomCode').textContent = '✓ Đã sao chép!';
+      setTimeout(() => ($('btnCopyRoomCode').textContent = '📋 Sao chép mã'), 1600);
+    } catch {
+      showToast(`Mã phòng: ${code}`, 'info');
+    }
+  });
+
+  $('roomLevelSelect').addEventListener('change', (e) => {
+    mp.setLevel(Number(e.target.value));
+  });
+
+  $('btnRoomReady').addEventListener('click', () => {
+    mp.toggleReady();
+  });
+
+  $('btnRoomLeave').addEventListener('click', () => {
+    mp.leaveRoom();
+    exitMultiplayerUI();
+  });
+
+  // In-game chat toggle (button or T hotkey)
+  const toggleChat = (open) => {
+    const form = $('chatForm');
+    const shouldOpen = open !== undefined ? open : form.classList.contains('hidden');
+    form.classList.toggle('hidden', !shouldOpen);
+    if (shouldOpen) {
+      if (document.pointerLockElement) document.exitPointerLock();
+      $('chatInput').focus();
+    } else {
+      $('chatInput').blur();
+    }
+  };
+
+  $('btnChatToggle').addEventListener('click', () => toggleChat());
+  $('chatForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const text = $('chatInput').value.trim();
+    if (text) {
+      mp.sendChat(text);
+      $('chatInput').value = '';
+    }
+    toggleChat(false);
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (!engine.playing || !mp.isInRoom() || engine.paused || engine.won) return;
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') {
+      if (e.code === 'Escape') toggleChat(false);
+      return;
+    }
+    if (e.code === 'KeyT') {
+      e.preventDefault();
+      toggleChat(true);
+    }
+  });
 }
 
 async function boot() {

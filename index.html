@@ -34,10 +34,70 @@
       <div class="hero">
         <h1>Game Mê Cung <span class="title-accent">3D</span></h1>
         <p class="hero-sub">Dùng 10 bình xịt đánh dấu đường đi và tìm lối thoát. Bản đồ chỉ mở khi về đích.</p>
-        <p class="site-tagline">6 địa hình độc đáo (Vuông · Đồng tâm · Tổ ong) · Máy tính &amp; Điện thoại · ZingMe Cloud Save</p>
+        <p class="site-tagline">6 địa hình độc đáo (Vuông · Đồng tâm · Tổ ong) · Chơi đơn &amp; Phòng 4 người · ZingMe Cloud Save</p>
       </div>
 
-      <div class="panel level-panel">
+      <!-- MODE SELECTOR: SOLO & MULTIPLAYER -->
+      <div id="roomModes" class="room-modes">
+        <section class="mode-card mode-solo">
+          <div class="mode-head">
+            <span class="mode-badge">SOLO</span>
+            <h2>Chơi đơn</h2>
+          </div>
+          <p>Chinh phục 6 cấp độ địa hình và ghi kỷ lục lên bảng xếp hạng ZingMe.</p>
+          <button id="btnModeSolo" type="button" class="btn btn-primary">Chọn cấp độ ↓</button>
+        </section>
+
+        <section class="mode-card mode-multi">
+          <div class="mode-head">
+            <span class="mode-badge mode-badge-mp">ONLINE · 2–4 NGƯỜI</span>
+            <h2>Chơi nhiều người</h2>
+          </div>
+          <p>Đua về đích cùng bạn bè, nhìn thấy nhau trong mê cung 3D và dùng chung dấu xịt!</p>
+          <div class="mp-actions">
+            <button id="btnCreateRoom" type="button" class="btn btn-primary">＋ Tạo phòng</button>
+            <div class="room-join">
+              <input id="roomCodeInput" type="text" maxlength="6" inputmode="numeric" placeholder="Mã phòng 6 số" autocomplete="off" />
+              <button id="btnJoinRoom" type="button" class="btn">Vào phòng</button>
+            </div>
+          </div>
+          <div id="roomError" class="room-error hidden" role="status"></div>
+        </section>
+      </div>
+
+      <!-- MULTIPLAYER ROOM LOBBY -->
+      <section id="roomLobby" class="panel room-lobby hidden">
+        <div class="panel-head">
+          <div class="section-label">Phòng Chờ Nhiều Người</div>
+          <span id="roomPlayerCount" class="muted-note">1 / 4 người</span>
+        </div>
+
+        <div class="room-code-box">
+          <div>
+            <div class="muted-note">MÃ PHÒNG</div>
+            <div id="roomCodeDisplay" class="room-code-value mono">------</div>
+          </div>
+          <div class="room-code-actions">
+            <button id="btnCopyRoomCode" type="button" class="btn btn-sm">📋 Sao chép mã</button>
+          </div>
+        </div>
+
+        <div id="roomRoster" class="room-roster"></div>
+
+        <div class="room-level-row">
+          <label for="roomLevelSelect">Cấp độ ván đấu</label>
+          <select id="roomLevelSelect"></select>
+        </div>
+
+        <p id="roomStatusText" class="muted-note">Tất cả người chơi nhấn "Sẵn sàng" để bắt đầu đếm ngược 3-2-1.</p>
+
+        <div class="btn-row" style="margin-top: 10px;">
+          <button id="btnRoomReady" type="button" class="btn btn-primary">✓ Sẵn sàng</button>
+          <button id="btnRoomLeave" type="button" class="btn btn-danger">Rời phòng</button>
+        </div>
+      </section>
+
+      <div id="soloPanel" class="panel level-panel">
         <div class="panel-head">
           <div class="section-label">Chọn Cấp Độ</div>
           <span id="sprayLimitInfo" class="muted-note">Giới hạn bình xịt: 8</span>
@@ -119,6 +179,19 @@
     </div>
 
     <div id="hudToast" class="hud-toast hidden"></div>
+
+    <!-- MULTIPLAYER IN-GAME ROSTER & CHAT -->
+    <aside id="onlinePlayers" class="online-players hidden"></aside>
+    <div id="roomChat" class="room-chat hidden">
+      <div id="chatMessages" class="chat-messages"></div>
+      <div class="chat-bar">
+        <button id="btnChatToggle" type="button" class="btn btn-sm">💬 Chat (T)</button>
+        <form id="chatForm" class="chat-form hidden">
+          <input id="chatInput" type="text" maxlength="120" autocomplete="off" placeholder="Nhập tin nhắn… (Enter gửi)" />
+          <button type="submit" class="btn btn-sm btn-primary">➤</button>
+        </form>
+      </div>
+    </div>
 
     <div id="sprayBar" class="spray-bar"></div>
     <div class="hud-controls desktop-only">
@@ -315,6 +388,7 @@
 
         <div class="win-details">
           <div id="winLbBanner" class="status-banner status-ok">Đã lưu thành tích!</div>
+          <div id="winRoomPodium" class="room-podium hidden"></div>
 
           <div class="stat-row">
             <div class="stat-box"><div class="stat-box-k">THỜI GIAN</div><div class="stat-box-v mono" id="valWinTime">00:00.0</div></div>
@@ -333,6 +407,14 @@
           </div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- MULTIPLAYER 3-2-1 COUNTDOWN OVERLAY -->
+  <div id="roomCountdown" class="room-countdown hidden">
+    <div class="countdown-card">
+      <div id="countdownSub" class="muted-note">CHUẨN BỊ XUẤT PHÁT</div>
+      <div id="countdownNum" class="countdown-num mono">3</div>
     </div>
   </div>
 

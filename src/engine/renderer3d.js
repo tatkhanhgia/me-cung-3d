@@ -80,6 +80,7 @@ export class MazeEngine3D {
     this.sprayMeshes = [];
     this.sprayRecords = [];
     this.particles = [];
+    this.remotePlayers = new Map(); // playerId -> { group, targetPos, targetYaw, color, name }
     this.exitVisuals = null;
 
     // Gameplay state
@@ -381,7 +382,184 @@ export class MazeEngine3D {
     this.wallMeshes = [];
     this.sprayMeshes = [];
     this.particles = [];
+    this.remotePlayers.clear();
     this.exitVisuals = null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // MULTIPLAYER REMOTE AVATARS & REMOTE SPRAY SYNC
+  // ---------------------------------------------------------------------------
+  _createNameTagSprite(name, colorHex) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = 'rgba(10, 16, 28, 0.82)';
+    ctx.strokeStyle = colorHex;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.roundRect(6, 8, 244, 48, 24);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 26px Inter, Segoe UI, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(name || 'Player').slice(0, 14), 128, 33);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: true });
+    const sprite = new THREE.Sprite(mat);
+    sprite.scale.set(1.35, 0.34, 1);
+    sprite.position.y = 2.15;
+    return sprite;
+  }
+
+  syncRemoteRoster(players, selfId) {
+    const activeIds = new Set();
+    for (const p of players) {
+      if (p.id === selfId) continue;
+      activeIds.add(p.id);
+      if (!this.remotePlayers.has(p.id)) {
+        const group = new THREE.Group();
+        const color = p.color || '#38bdf8';
+
+        // Glowing capsule runner body
+        const body = new THREE.Mesh(
+          new THREE.CapsuleGeometry(0.28, 0.72, 6, 14),
+          new THREE.MeshStandardMaterial({
+            color,
+            emissive: color,
+            emissiveIntensity: 0.35,
+            roughness: 0.35,
+          })
+        );
+        body.position.y = 0.85;
+        group.add(body);
+
+        // Head + glowing visor (shows look direction!)
+        const head = new THREE.Mesh(
+          new THREE.SphereGeometry(0.24, 16, 12),
+          new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.3 })
+        );
+        head.position.y = 1.56;
+        group.add(head);
+
+        const visor = new THREE.Mesh(
+          new THREE.BoxGeometry(0.3, 0.11, 0.14),
+          new THREE.MeshBasicMaterial({ color })
+        );
+        visor.position.set(0, 1.57, -0.2);
+        group.add(visor);
+
+        // Floor glow ring
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.34, 0.46, 24),
+          new THREE.MeshBasicMaterial({
+            color,
+            transparent: true,
+            opacity: 0.55,
+            side: THREE.DoubleSide,
+          })
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.03;
+        group.add(ring);
+
+        // Floating name tag
+        group.add(this._createNameTagSprite(p.name, color));
+
+        const startX = this.maze ? this.maze.startPos.x : 0;
+        const startZ = this.maze ? this.maze.startPos.z : 0;
+        group.position.set(startX, 0, startZ);
+        this.worldGroup.add(group);
+
+        this.remotePlayers.set(p.id, {
+          group,
+          targetPos: new THREE.Vector3(startX, 0, startZ),
+          targetYaw: 0,
+          color,
+          name: p.name,
+        });
+      }
+    }
+
+    // Remove departed players
+    for (const [id, rp] of this.remotePlayers.entries()) {
+      if (!activeIds.has(id)) {
+        this.worldGroup.remove(rp.group);
+        this.remotePlayers.delete(id);
+      }
+    }
+  }
+
+  updateRemotePose(playerId, x, z, yaw) {
+    const rp = this.remotePlayers.get(playerId);
+    if (!rp) return;
+    rp.targetPos.set(x, 0, z);
+    rp.targetYaw = yaw;
+  }
+
+  removeRemotePlayer(playerId) {
+    const rp = this.remotePlayers.get(playerId);
+    if (!rp) return;
+    this.worldGroup.remove(rp.group);
+    this.remotePlayers.delete(playerId);
+  }
+
+  addRemoteSpray(spray) {
+    if (!this.maze) return;
+    if (this.sprayRecords.some((r) => r.id === spray.id)) return;
+    const sprayDef = SPRAYS.find((s) => s.id === spray.sprayId) || SPRAYS[0];
+    const tex = getSprayTexture(sprayDef.id, spray.arrowDir || 'right');
+    const decal = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.88, 0.88),
+      new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+      })
+    );
+    const pos = new THREE.Vector3(spray.x, spray.y, spray.z);
+    const normal = new THREE.Vector3(spray.nx, spray.ny, spray.nz).normalize();
+    decal.position.copy(pos);
+    decal.lookAt(pos.clone().add(normal));
+
+    const record = {
+      id: spray.id,
+      sprayId: sprayDef.id,
+      name: `${spray.playerName || 'Bạn'}: ${sprayDef.name}`,
+      color: sprayDef.color,
+      arrowDir: spray.arrowDir || null,
+      x: pos.x,
+      y: pos.y,
+      z: pos.z,
+      nx: normal.x,
+      ny: normal.y,
+      nz: normal.z,
+      timeMs: this.elapsedMs,
+      mesh: decal,
+      remote: true,
+    };
+    decal.userData = { isSpray: true, recordId: record.id };
+    this.worldGroup.add(decal);
+    this.sprayMeshes.push(decal);
+    this.sprayRecords.push(record);
+    this._spawnSprayPuff(pos, normal, sprayDef.color);
+  }
+
+  removeRemoteSpray(recordId) {
+    const mesh = this.sprayMeshes.find((m) => m.userData.recordId === recordId);
+    if (!mesh) return;
+    this.worldGroup.remove(mesh);
+    mesh.geometry.dispose();
+    mesh.material.dispose();
+    this.sprayMeshes = this.sprayMeshes.filter((m) => m !== mesh);
+    this.sprayRecords = this.sprayRecords.filter((r) => r.id !== recordId);
   }
 
   setPaused(paused) {
@@ -424,7 +602,8 @@ export class MazeEngine3D {
   requestPointerLock() {
     if (this.isTouchDevice()) return;
     try {
-      this.canvas.requestPointerLock?.();
+      const p = this.canvas.requestPointerLock?.();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
     } catch {
       // Fallback drag-to-look works even if iframe blocks pointer lock
     }
@@ -508,7 +687,11 @@ export class MazeEngine3D {
       color: sprayDef.color,
       arrowDir: sprayDef.directional ? arrowDir : null,
       x: pos.x,
+      y: pos.y,
       z: pos.z,
+      nx: normal.x,
+      ny: normal.y,
+      nz: normal.z,
       timeMs: this.elapsedMs,
       mesh: decal,
     };
@@ -549,7 +732,7 @@ export class MazeEngine3D {
     this.sprayMeshes = this.sprayMeshes.filter((m) => m !== mesh);
     this.sprayRecords = this.sprayRecords.filter((r) => r.id !== recordId);
     // Note: Erasing does NOT refund spray count (matching mazegame.app rule!)
-    this.cb.onSprayErased?.();
+    this.cb.onSprayErased?.(recordId);
     this.cb.onToast?.('Đã xóa dấu xịt (không hoàn lại bình xịt).', 'info');
   }
 
@@ -745,10 +928,20 @@ export class MazeEngine3D {
       }
     }
 
+    // Interpolate remote multiplayer avatars smoothly
+    for (const rp of this.remotePlayers.values()) {
+      rp.group.position.lerp(rp.targetPos, Math.min(1, dt * 14));
+      let diff = rp.targetYaw - rp.group.rotation.y;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      rp.group.rotation.y += diff * Math.min(1, dt * 14);
+    }
+
     if (this.playing && !this.paused && !this.won && this.maze) {
       this.elapsedMs += dt * 1000;
       this._updatePlayer(dt);
       this.cb.onTick?.(this.elapsedMs);
+      this.cb.onPoseTick?.(this.playerPos.x, this.playerPos.y, this.playerPos.z, this.yaw);
     }
 
     // Idle subtle camera sway on Home screen
