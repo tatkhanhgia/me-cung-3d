@@ -27,8 +27,8 @@ export function createSlateWallTextures() {
 
   const rand = seededNoise(90210);
 
-  // Dark slate base
-  ctx.fillStyle = '#252b34';
+  // Mid-slate stone base (balanced for Three.js r174 SRGBColorSpace -> linear)
+  ctx.fillStyle = '#6c7788';
   ctx.fillRect(0, 0, size, size);
   bctx.fillStyle = '#808080';
   bctx.fillRect(0, 0, size, size);
@@ -43,14 +43,14 @@ export function createSlateWallTextures() {
     for (let c = -1; c <= cols; c++) {
       const x = c * colW + offset;
       const y = r * rowH;
-      const shade = 34 + Math.floor(rand() * 14);
-      const blue = shade + 9 + Math.floor(rand() * 6);
-      ctx.fillStyle = `rgb(${shade}, ${shade + 4}, ${blue})`;
-      ctx.fillRect(x + 2, y + 2, colW - 4, rowH - 4);
+      const shade = 102 + Math.floor(rand() * 26);
+      const blue = shade + 14 + Math.floor(rand() * 10);
+      ctx.fillStyle = `rgb(${shade}, ${shade + 7}, ${blue})`;
+      ctx.fillRect(x + 3, y + 3, colW - 6, rowH - 6);
 
-      const bVal = 122 + Math.floor(rand() * 24);
+      const bVal = 122 + Math.floor(rand() * 28);
       bctx.fillStyle = `rgb(${bVal},${bVal},${bVal})`;
-      bctx.fillRect(x + 2, y + 2, colW - 4, rowH - 4);
+      bctx.fillRect(x + 3, y + 3, colW - 6, rowH - 6);
     }
   }
 
@@ -61,14 +61,14 @@ export function createSlateWallTextures() {
     const w = 1 + rand() * 5;
     const h = 1 + rand() * 2;
     const light = rand() > 0.5;
-    ctx.fillStyle = light ? 'rgba(180, 200, 225, 0.045)' : 'rgba(6, 10, 16, 0.09)';
+    ctx.fillStyle = light ? 'rgba(226, 238, 255, 0.09)' : 'rgba(18, 24, 34, 0.12)';
     ctx.fillRect(x, y, w, h);
-    bctx.fillStyle = light ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)';
+    bctx.fillStyle = light ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.09)';
     bctx.fillRect(x, y, w, h);
   }
 
-  // Subtle recessed mortar seams
-  ctx.strokeStyle = 'rgba(8, 12, 18, 0.72)';
+  // Recessed mortar seams
+  ctx.strokeStyle = 'rgba(20, 26, 36, 0.85)';
   ctx.lineWidth = 3;
   bctx.strokeStyle = 'rgb(28, 28, 28)';
   bctx.lineWidth = 4;
@@ -102,10 +102,10 @@ export function createSlateWallTextures() {
 
   // Subtle top/bottom ambient occlusion gradient on wall
   const grad = ctx.createLinearGradient(0, 0, 0, size);
-  grad.addColorStop(0, 'rgba(4, 8, 14, 0.34)');
+  grad.addColorStop(0, 'rgba(12, 18, 28, 0.24)');
   grad.addColorStop(0.14, 'rgba(0, 0, 0, 0)');
   grad.addColorStop(0.84, 'rgba(0, 0, 0, 0)');
-  grad.addColorStop(1, 'rgba(4, 8, 14, 0.44)');
+  grad.addColorStop(1, 'rgba(12, 18, 28, 0.30)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
 
@@ -131,27 +131,27 @@ export function createFloorTexture() {
   const ctx = canvas.getContext('2d');
   const rand = seededNoise(4242);
 
-  ctx.fillStyle = '#1b2029';
+  ctx.fillStyle = '#525e70';
   ctx.fillRect(0, 0, size, size);
 
   const tiles = 4;
   const step = size / tiles;
   for (let r = 0; r < tiles; r++) {
     for (let c = 0; c < tiles; c++) {
-      const v = 26 + Math.floor(rand() * 12);
-      ctx.fillStyle = `rgb(${v}, ${v + 4}, ${v + 10})`;
-      ctx.fillRect(c * step + 2, r * step + 2, step - 4, step - 4);
+      const v = 78 + Math.floor(rand() * 22);
+      ctx.fillStyle = `rgb(${v}, ${v + 8}, ${v + 18})`;
+      ctx.fillRect(c * step + 3, r * step + 3, step - 6, step - 6);
     }
   }
 
   for (let i = 0; i < 4200; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    ctx.fillStyle = rand() > 0.5 ? 'rgba(200,220,245,0.035)' : 'rgba(0,0,0,0.08)';
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(225,238,255,0.07)' : 'rgba(12,18,28,0.11)';
     ctx.fillRect(x, y, 2, 2);
   }
 
-  ctx.strokeStyle = 'rgba(5, 8, 14, 0.78)';
+  ctx.strokeStyle = 'rgba(18, 24, 34, 0.85)';
   ctx.lineWidth = 3;
   for (let i = 0; i <= tiles; i++) {
     const p = i * step;
@@ -181,14 +181,14 @@ export function createCeilingTexture() {
   const ctx = canvas.getContext('2d');
   const rand = seededNoise(777);
 
-  ctx.fillStyle = '#151a22';
+  ctx.fillStyle = '#475263';
   ctx.fillRect(0, 0, size, size);
   for (let i = 0; i < 1600; i++) {
-    ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.08)';
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.1)';
     ctx.fillRect(rand() * size, rand() * size, 3, 3);
   }
 
-  ctx.strokeStyle = 'rgba(8, 12, 18, 0.65)';
+  ctx.strokeStyle = 'rgba(20, 26, 36, 0.72)';
   ctx.lineWidth = 2;
   ctx.strokeRect(1, 1, size - 2, size - 2);
 

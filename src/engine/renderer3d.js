@@ -32,27 +32,34 @@ export class MazeEngine3D {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.toneMappingExposure = 1.28;
 
     // Scene & Camera
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#0c1118');
-    this.scene.fog = new THREE.FogExp2('#0c1118', 0.042);
+    this.scene.background = new THREE.Color('#1a2332');
+    this.scene.fog = new THREE.FogExp2('#1a2332', 0.019);
 
     this.camera = new THREE.PerspectiveCamera(
       74,
       window.innerWidth / Math.max(1, window.innerHeight),
       0.08,
-      90
+      95
     );
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);
 
-    // Base lighting (fast & atmospheric)
-    const hemi = new THREE.HemisphereLight('#c8dcff', '#1c2430', 0.72);
+    // Balanced physically-based lighting for Three.js r174+
+    const ambient = new THREE.AmbientLight('#dce9ff', 1.15);
+    this.scene.add(ambient);
+
+    const hemi = new THREE.HemisphereLight('#f0f7ff', '#64748b', 1.4);
     this.scene.add(hemi);
 
-    this.headlamp = new THREE.PointLight('#d8ebff', 2.4, 22, 1.5);
+    const dirLight = new THREE.DirectionalLight('#e8f2ff', 0.95);
+    dirLight.position.set(14, 24, 10);
+    this.scene.add(dirLight);
+
+    this.headlamp = new THREE.PointLight('#f5faff', 18.0, 28, 1.35);
     this.headlamp.position.set(0, 0.15, 0);
     this.camera.add(this.headlamp);
 
@@ -149,9 +156,9 @@ export class MazeEngine3D {
     // Matte-black cylinder body
     const bodyGeo = new THREE.CylinderGeometry(0.044, 0.046, 0.21, 20);
     const bodyMat = new THREE.MeshStandardMaterial({
-      color: '#1b2029',
-      roughness: 0.42,
-      metalness: 0.55,
+      color: '#2d3748',
+      roughness: 0.38,
+      metalness: 0.45,
     });
     const body = new THREE.Mesh(bodyGeo, bodyMat);
     group.add(body);
@@ -197,6 +204,7 @@ export class MazeEngine3D {
   }
 
   loadMaze(maze) {
+    this._onResize();
     this.maze = maze;
     this.clearWorld();
 
